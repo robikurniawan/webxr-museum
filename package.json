@@ -1,0 +1,17 @@
+{
+  "name": "vr-gallery",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WebXR VR gallery: load .glb room and place interactive .glb items inside, with grab/rotate/scale and floating info panels.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "dev:https": "vite --host --https",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "devDependencies": {
+    "vite": "^5.4.10",
+    "@vitejs/plugin-basic-ssl": "^1.1.0"
+  }
+}

@@ -1,0 +1,30 @@
+{
+    "version": 1,
+    "exportedAt": "2026-04-26T12:40:01.945Z",
+    "items": [
+      {
+        "id": "item-isl699r",
+        "libId": "lib-8yurvte",
+        "title": "FOTO BINGKAI BESAR",
+        "description": "Klik tombol Edit Mode lalu klik item untuk mengubah deskripsi.",
+        "position": [
+          -0.7633872489445792,
+          0.05197207321352744,
+          0.3639323928362738
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": 1
+      }
+    ],
+    "library": [
+      {
+        "id": "lib-8yurvte",
+        "name": "FOTO BINGKAI BESAR",
+        "src": "blob:http://localhost:5173/b229674e-d5e2-4319-bdfc-2dbd2bf33543"
+      }
+    ]
+  }

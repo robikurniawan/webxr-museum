@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "library": [
+    {
+      "id": "lib-foto-besar",
+      "name": "FOTO BINGKAI BESAR",
+      "src": "/assets/items/foto_besar.glb"
+    },
+    {
+      "id": "lib-pzwifk4",
+      "name": "box tatakan benda",
+      "src": "/assets/items/box.glb"
+    }
+  ],
+  "items": [
+    {
+      "id": "item-foto-besar",
+      "libId": "lib-foto-besar",
+      "title": "FOTO BINGKAI BESAR",
+      "description": "Klik tombol Edit Mode lalu klik item untuk mengubah deskripsi.",
+      "position": [
+        -0.7633872489445792,
+        0.05197207321352744,
+        0.3639323928362738
+      ],
+      "rotation": [0, 0, 0],
+      "scale": 1
+    },
+    {
+      "id": "item-akld0s2",
+      "libId": "lib-pzwifk4",
+      "title": "box tatakan benda",
+      "description": "Klik tombol Edit Mode lalu klik item untuk mengubah deskripsi.",
+      "position": [-0.07636156509103965, 0.0519720391486082, 0.2023320170202957],
+      "rotation": [0, 0, 0],
+      "scale": 1
+    }
+  ]
+}

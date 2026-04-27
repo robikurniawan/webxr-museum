@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VR Gallery</title>
+
+  <!-- A-Frame core -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <!-- Modern teleport (blink) controls -->
+  <script src="https://cdn.jsdelivr.net/npm/aframe-blink-controls@0.4.3/dist/aframe-blink-controls.min.js"></script>
+
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <!-- 2D HUD overlay (only visible outside VR) -->
+  <div id="hud">
+    <div id="hud-top">
+      <div id="mode-indicator" data-mode="view">
+        <span class="dot"></span>
+        <span class="label">VIEW MODE</span>
+      </div>
+      <div id="hud-actions">
+        <button id="btn-toggle-mode" title="Toggle View / Edit Mode (E)">Edit Mode</button>
+        <button id="btn-add-glb" title="Upload .glb file to use as item">+ Upload .glb</button>
+        <button id="btn-export" title="Export layout JSON">Export</button>
+        <button id="btn-import" title="Import layout JSON">Import</button>
+        <button id="btn-clear" title="Remove all items">Clear</button>
+      </div>
+    </div>
+
+    <div id="edit-help" hidden>
+      <strong>EDIT MODE</strong>
+      <ol>
+        <li>Pilih sumber item dari panel kanan</li>
+        <li>Klik di permukaan ruangan untuk meletakkan</li>
+        <li>Klik item yang sudah ada untuk edit info / hapus</li>
+        <li>Drag item untuk memindahkan posisi</li>
+        <li>Tekan <kbd>E</kbd> kembali untuk keluar</li>
+      </ol>
+    </div>
+
+    <div id="library" hidden>
+      <h3>Item Library</h3>
+      <ul id="library-list"></ul>
+      <p class="hint">Drag-drop file .glb ke sini untuk menambah</p>
+    </div>
+
+    <div id="item-editor" hidden>
+      <h3>Edit Item</h3>
+      <label>Judul
+        <input type="text" id="ed-title" />
+      </label>
+      <label>Deskripsi
+        <textarea id="ed-desc" rows="4"></textarea>
+      </label>
+      <div class="row">
+        <label>Skala
+          <input type="number" id="ed-scale" step="0.05" min="0.05" value="1" />
+        </label>
+      </div>
+      <div class="actions">
+        <button id="ed-save">Simpan</button>
+        <button id="ed-delete" class="danger">Hapus</button>
+        <button id="ed-close">Tutup</button>
+      </div>
+    </div>
+
+    <div id="hud-bottom">
+      <div class="legend">
+        <span><kbd>WASD</kbd> jalan</span>
+        <span><kbd>Mouse</kbd> lihat sekitar</span>
+        <span><kbd>E</kbd> edit mode</span>
+        <span><kbd>Esc</kbd> lepas mouse</span>
+        <span><kbd>VR</kbd> tombol kanan-bawah</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- A-Frame Scene -->
+  <a-scene
+    renderer="colorManagement: true; physicallyCorrectLights: true; antialias: true"
+    background="color: #1a1a22"
+    webxr="optionalFeatures: hit-test, local-floor, bounded-floor, layers"
+    loading-screen="dotsColor: #6cf; backgroundColor: #1a1a22"
+    cursor="rayOrigin: mouse; fuse: false"
+    raycaster="objects: .clickable; far: 30"
+    item-drag-manager>
+
+    <a-assets timeout="20000">
+      <a-asset-item id="room" src="/assets/room.glb"></a-asset-item>
+    </a-assets>
+
+    <!-- Player rig: position, camera and controllers go inside -->
+    <a-entity id="rig" position="0 0 0" desktop-locomotion="speed: 2.4">
+      <!-- Camera (head) -->
+      <a-entity id="head"
+        camera
+        look-controls="pointerLockEnabled: false"
+        wasd-controls="enabled: false"
+        position="0 3.5 0">
+      </a-entity>
+
+      <!-- Left controller: teleport (blink) -->
+      <a-entity id="left-hand"
+        laser-controls="hand: left"
+        blink-controls="cameraRig: #rig; teleportOrigin: #head; rotateOnTeleport: false; collisionEntities: .navmesh, .floor"
+        raycaster="objects: .clickable; far: 30">
+      </a-entity>
+
+      <!-- Right controller: pointer + grab + click -->
+      <a-entity id="right-hand"
+        laser-controls="hand: right"
+        raycaster="objects: .clickable; far: 30; showLine: true; lineColor: #6cf; lineOpacity: 0.7"
+        controller-grabber>
+      </a-entity>
+    </a-entity>
+
+    <!-- Lights -->
+    <a-entity light="type: ambient; intensity: 0.6; color: #ffffff"></a-entity>
+    <a-entity light="type: directional; intensity: 0.8; castShadow: true" position="3 6 3"></a-entity>
+
+    <!-- The room (your .glb). The 'navmesh' / 'floor' classes are used for teleport collision. -->
+    <a-entity id="room-entity"
+      gltf-model="#room"
+      class="navmesh floor clickable"
+      position="0 0 0"
+      scale="1 1 1">
+    </a-entity>
+
+    <!-- Container for spawned items -->
+    <a-entity id="items-root"></a-entity>
+
+    <!-- Info panel (3D floating). Hidden by default. -->
+    <a-entity id="info-panel" visible="false" info-panel>
+      <a-plane width="1.4" height="0.9" color="#0f1424" opacity="0.92"
+               material="shader: flat" position="0 0 0"></a-plane>
+      <a-entity id="info-title" position="-0.6 0.3 0.01"
+        text="value: Title; color: #ffffff; width: 1.3; wrapCount: 28; baseline: top; align: left"></a-entity>
+      <a-entity id="info-desc" position="-0.6 0.1 0.01"
+        text="value: Description; color: #cfd8ff; width: 1.3; wrapCount: 40; baseline: top; align: left"></a-entity>
+      <a-entity id="info-close" class="clickable" position="0.55 0.38 0.02"
+        geometry="primitive: plane; width: 0.2; height: 0.1"
+        material="color: #ff5577; shader: flat"
+        text="value: CLOSE; color: #fff; align: center; width: 1.5; zOffset: 0.02">
+      </a-entity>
+    </a-entity>
+
+    <!-- Edit-mode placement marker (only shown in edit mode) -->
+    <a-entity id="placement-marker" visible="false">
+      <a-ring radius-inner="0.18" radius-outer="0.22" color="#6cf" rotation="-90 0 0" material="shader: flat"></a-ring>
+    </a-entity>
+  </a-scene>
+
+  <!-- Hidden file input for uploads -->
+  <input type="file" id="file-input" accept=".glb,model/gltf-binary" multiple hidden />
+  <input type="file" id="file-import" accept=".json,application/json" hidden />
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
