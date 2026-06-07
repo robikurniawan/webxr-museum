@@ -1,5 +1,5 @@
 /**
- * Konfigurasi galeri dimuat dari `public/gallery-layout.json`: `library` + `items` (lihat main.js).
+ * Export layout JSON. Konfigurasi utama disimpan otomatis di localStorage + IndexedDB (lihat persist.js).
  */
 
 export function exportLayoutFile(layout, library) {

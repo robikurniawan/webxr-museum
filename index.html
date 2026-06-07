@@ -22,6 +22,7 @@
       </div>
       <div id="hud-actions">
         <button id="btn-toggle-mode" title="Toggle View / Edit Mode (E)">Edit Mode</button>
+        <button id="btn-upload-room" hidden title="Upload .glb untuk mengganti ruangan">Upload Room .glb</button>
         <button id="btn-add-glb" title="Upload .glb file to use as item">+ Upload .glb</button>
         <button id="btn-export" title="Export layout JSON">Export</button>
         <button id="btn-import" title="Import layout JSON">Import</button>
@@ -36,6 +37,8 @@
         <li>Klik di permukaan ruangan untuk meletakkan</li>
         <li>Klik item yang sudah ada untuk edit info / hapus</li>
         <li>Drag item untuk memindahkan posisi</li>
+        <li><kbd>Upload Room .glb</kbd> untuk mengganti model ruangan</li>
+        <li>Perubahan tersimpan otomatis — tetap ada setelah refresh</li>
         <li>Tekan <kbd>E</kbd> kembali untuk keluar</li>
       </ol>
     </div>
@@ -87,9 +90,7 @@
     raycaster="objects: .clickable; far: 30"
     item-drag-manager>
 
-    <a-assets timeout="20000">
-      <a-asset-item id="room" src="/assets/room.glb"></a-asset-item>
-    </a-assets>
+    <a-assets timeout="20000"></a-assets>
 
     <!-- Player rig: position, camera and controllers go inside -->
     <a-entity id="rig" position="0 0 0" desktop-locomotion="speed: 2.4">
@@ -98,7 +99,7 @@
         camera
         look-controls="pointerLockEnabled: false"
         wasd-controls="enabled: false"
-        position="0 3.5 0">
+        position="0 2 0">
       </a-entity>
 
       <!-- Left controller: teleport (blink) -->
@@ -122,7 +123,6 @@
 
     <!-- The room (your .glb). The 'navmesh' / 'floor' classes are used for teleport collision. -->
     <a-entity id="room-entity"
-      gltf-model="#room"
       class="navmesh floor clickable"
       position="0 0 0"
       scale="1 1 1">
@@ -153,6 +153,7 @@
   </a-scene>
 
   <!-- Hidden file input for uploads -->
+  <input type="file" id="file-room" accept=".glb,model/gltf-binary" hidden />
   <input type="file" id="file-input" accept=".glb,model/gltf-binary" multiple hidden />
   <input type="file" id="file-import" accept=".json,application/json" hidden />
 

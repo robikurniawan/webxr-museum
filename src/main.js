@@ -8,17 +8,34 @@ import "./components/item-drag.js";
 
 import { exportLayoutFile, uid } from "./utils/storage.js";
 import {
+  loadSavedLayout,
+  saveLayout,
+  clearSavedLayout,
+  loadSavedRoom,
+  saveRoom
+} from "./utils/persist.js";
+import { putBlob, revokeBlobUrl, resolveSrc, isIdbRef } from "./utils/idb.js";
+import {
   initLibrary,
   listLibrary,
   findLibrary,
+  getEntryUrl,
   addLibraryFile,
   addLibraryUrl,
   removeLibrary,
   onLibraryChange
 } from "./utils/library.js";
 
-/** Konfigurasi galeri: `library` (model .glb) + `items` (penempatan). Edit lalu reload. */
+/** Fallback saat belum ada data tersimpan di browser. */
 const GALLERY_CONFIG_URL = "/gallery-layout.json";
+
+const DEFAULT_ROOM = {
+  src: "/assets/room.glb",
+  name: "room.glb",
+  position: [0, 0, 0],
+  rotation: [0, 0, 0],
+  scale: [1, 1, 1]
+};
 
 async function loadGalleryConfig() {
   try {
@@ -38,17 +55,21 @@ async function loadGalleryConfig() {
 const sceneEl = document.querySelector("a-scene");
 const itemsRoot = document.querySelector("#items-root");
 const placementMarker = document.querySelector("#placement-marker");
+const roomEntity = document.querySelector("#room-entity");
 
 let mode = "view";
 let layout = { items: [] };
+let roomConfig = { ...DEFAULT_ROOM };
 let selectedLibId = null;
 let editingItemEl = null;
 let itemDragging = false;
+let saveTimer = null;
 
 const els = {
   modeIndicator: document.querySelector("#mode-indicator"),
   modeLabel: document.querySelector("#mode-indicator .label"),
   btnToggleMode: document.querySelector("#btn-toggle-mode"),
+  btnUploadRoom: document.querySelector("#btn-upload-room"),
   btnAddGlb: document.querySelector("#btn-add-glb"),
   btnExport: document.querySelector("#btn-export"),
   btnImport: document.querySelector("#btn-import"),
@@ -63,16 +84,26 @@ const els = {
   edSave: document.querySelector("#ed-save"),
   edDelete: document.querySelector("#ed-delete"),
   edClose: document.querySelector("#ed-close"),
+  fileRoom: document.querySelector("#file-room"),
   fileInput: document.querySelector("#file-input"),
   fileImport: document.querySelector("#file-import"),
   infoPanel: document.querySelector("#info-panel")
 };
+
+function scheduleSave() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    saveLayout(layout, listLibrary());
+    saveTimer = null;
+  }, 250);
+}
 
 function setMode(next) {
   mode = next;
   els.modeIndicator.dataset.mode = mode;
   els.modeLabel.textContent = mode === "edit" ? "EDIT MODE" : "VIEW MODE";
   els.btnToggleMode.textContent = mode === "edit" ? "View Mode" : "Edit Mode";
+  els.btnUploadRoom.hidden = mode !== "edit";
   els.editHelp.hidden = mode !== "edit";
   els.library.hidden = mode !== "edit";
   if (mode === "view") {
@@ -100,7 +131,8 @@ function refreshLibraryUI() {
     li.dataset.id = entry.id;
     const name = document.createElement("span");
     name.className = "name";
-    name.textContent = entry.name + (entry.isBlob ? "  (session)" : "");
+    const tag = entry.isUploaded ? " (upload)" : "";
+    name.textContent = entry.name + tag;
     li.appendChild(name);
     const remove = document.createElement("span");
     remove.className = "remove";
@@ -108,8 +140,10 @@ function refreshLibraryUI() {
     remove.title = "Hapus dari library";
     remove.addEventListener("click", (e) => {
       e.stopPropagation();
-      removeLibrary(entry.id);
-      if (selectedLibId === entry.id) selectedLibId = null;
+      removeLibrary(entry.id).then(() => {
+        if (selectedLibId === entry.id) selectedLibId = null;
+        scheduleSave();
+      });
     });
     li.appendChild(remove);
     li.addEventListener("click", () => {
@@ -129,7 +163,7 @@ function spawnItem(itemData) {
 
   const el = document.createElement("a-entity");
   el.dataset.itemId = itemData.id;
-  el.setAttribute("gltf-model", `url(${lib.src})`);
+  el.setAttribute("gltf-model", `url(${getEntryUrl(lib)})`);
   el.setAttribute("interactive-item", {
     itemId: itemData.id,
     title: itemData.title || "",
@@ -172,6 +206,7 @@ function persistFromScene() {
     data.rotation = [r.x, r.y, r.z];
     data.scale = s;
   }
+  scheduleSave();
 }
 
 function placeItemAt(point) {
@@ -194,6 +229,7 @@ function placeItemAt(point) {
   };
   layout.items.push(itemData);
   spawnItem(itemData);
+  scheduleSave();
 }
 
 function flashHint(msg) {
@@ -256,10 +292,55 @@ function deleteItem(itemEl) {
   itemEl.parentElement?.removeChild(itemEl);
   closeItemEditor();
   closeInfoPanel();
+  scheduleSave();
+}
+
+async function applyRoom(config) {
+  roomConfig = { ...DEFAULT_ROOM, ...config };
+  const url = await resolveSrc(roomConfig.src);
+  if (!url) {
+    flashHint("Model ruangan tidak ditemukan, memuat default.");
+    roomConfig = { ...DEFAULT_ROOM };
+    return applyRoom(roomConfig);
+  }
+
+  roomEntity.removeAttribute("gltf-model");
+  roomEntity.setAttribute("gltf-model", `url(${url})`);
+  roomEntity.setAttribute("position", {
+    x: roomConfig.position[0],
+    y: roomConfig.position[1],
+    z: roomConfig.position[2]
+  });
+  roomEntity.setAttribute("rotation", {
+    x: roomConfig.rotation[0],
+    y: roomConfig.rotation[1],
+    z: roomConfig.rotation[2]
+  });
+  roomEntity.setAttribute("scale", {
+    x: roomConfig.scale[0],
+    y: roomConfig.scale[1],
+    z: roomConfig.scale[2]
+  });
+}
+
+async function uploadRoom(file) {
+  const key = "room-custom";
+  await putBlob(key, file);
+  revokeBlobUrl(key);
+
+  roomConfig = {
+    src: `idb:${key}`,
+    name: file.name.replace(/\.glb$/i, ""),
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1]
+  };
+  await applyRoom(roomConfig);
+  saveRoom(roomConfig);
+  flashHint(`Ruangan diganti: ${roomConfig.name}`);
 }
 
 function setupRoomClickToPlace() {
-  const roomEntity = document.querySelector("#room-entity");
   roomEntity.addEventListener("click", (evt) => {
     if (mode !== "edit") return;
     if (itemDragging) return;
@@ -279,9 +360,30 @@ function setupHud() {
     if (e.code === "KeyE") setMode(mode === "view" ? "edit" : "view");
   });
 
+  els.btnUploadRoom.addEventListener("click", () => els.fileRoom.click());
+  els.fileRoom.addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      await uploadRoom(file);
+    } catch (err) {
+      console.error(err);
+      flashHint("Gagal mengunggah ruangan");
+    }
+    e.target.value = "";
+  });
+
   els.btnAddGlb.addEventListener("click", () => els.fileInput.click());
-  els.fileInput.addEventListener("change", (e) => {
-    for (const file of e.target.files) addLibraryFile(file);
+  els.fileInput.addEventListener("change", async (e) => {
+    for (const file of e.target.files) {
+      try {
+        await addLibraryFile(file);
+        scheduleSave();
+      } catch (err) {
+        console.error(err);
+        flashHint(`Gagal mengunggah ${file.name}`);
+      }
+    }
     e.target.value = "";
   });
 
@@ -297,10 +399,17 @@ function setupHud() {
       els.library.classList.remove("dragover");
     })
   );
-  els.library.addEventListener("drop", (e) => {
+  els.library.addEventListener("drop", async (e) => {
     if (!e.dataTransfer?.files) return;
     for (const file of e.dataTransfer.files) {
-      if (/\.glb$/i.test(file.name)) addLibraryFile(file);
+      if (!/\.glb$/i.test(file.name)) continue;
+      try {
+        await addLibraryFile(file);
+        scheduleSave();
+      } catch (err) {
+        console.error(err);
+        flashHint(`Gagal mengunggah ${file.name}`);
+      }
     }
   });
 
@@ -316,7 +425,7 @@ function setupHud() {
       const payload = JSON.parse(text);
       if (Array.isArray(payload.library)) {
         for (const entry of payload.library) {
-          if (!entry.src || entry.src.startsWith("blob:")) continue;
+          if (!entry.src || isIdbRef(entry.src) || entry.src.startsWith("blob:")) continue;
           if (listLibrary().some((l) => l.src === entry.src)) continue;
           addLibraryUrl(entry.name, entry.src);
         }
@@ -325,6 +434,7 @@ function setupHud() {
         layout.items = payload.items;
         rebuildItems();
       }
+      scheduleSave();
       flashHint("Import sukses");
     } catch (err) {
       console.error(err);
@@ -333,13 +443,16 @@ function setupHud() {
     e.target.value = "";
   });
 
-  els.btnClear.addEventListener("click", () => {
-    if (!confirm("Hapus semua item dalam ruangan?")) return;
-    layout = { items: [] };
+  els.btnClear.addEventListener("click", async () => {
+    if (!confirm("Hapus semua item dan reset tata letak tersimpan?")) return;
+    clearSavedLayout();
+    const config = await loadGalleryConfig();
+    layout = { items: config.items };
+    await initLibrary(config.library);
     rebuildItems();
     closeInfoPanel();
     closeItemEditor();
-    flashHint("Reload halaman untuk memuat ulang dari gallery-layout.json.");
+    flashHint("Tata letak direset ke gallery-layout.json");
   });
 
   els.edSave.addEventListener("click", () => {
@@ -358,6 +471,7 @@ function setupHud() {
     editingItemEl.setAttribute("scale", { x: scale, y: scale, z: scale });
     refreshInfoPanelIfShowing(editingItemEl);
     closeItemEditor();
+    scheduleSave();
   });
   els.edDelete.addEventListener("click", () => {
     if (!editingItemEl) return;
@@ -385,7 +499,6 @@ function expose() {
 }
 
 function detectMissingRoom() {
-  const roomEntity = document.querySelector("#room-entity");
   let loaded = false;
   roomEntity.addEventListener("model-loaded", () => {
     loaded = true;
@@ -393,16 +506,21 @@ function detectMissingRoom() {
   setTimeout(() => {
     if (!loaded) {
       flashHint(
-        "room.glb belum ditemukan. Letakkan file di assets/room.glb lalu reload."
+        "room.glb belum ditemukan. Upload di Edit Mode atau letakkan di assets/room.glb."
       );
     }
   }, 6000);
 }
 
 async function boot() {
-  const config = await loadGalleryConfig();
+  const savedRoom = loadSavedRoom();
+  await applyRoom(savedRoom || DEFAULT_ROOM);
+  if (savedRoom) saveRoom(roomConfig);
+
+  const saved = loadSavedLayout();
+  const config = saved || (await loadGalleryConfig());
   layout = { items: config.items };
-  initLibrary(config.library);
+  await initLibrary(config.library);
   onLibraryChange(refreshLibraryUI);
   refreshLibraryUI();
 

@@ -1,54 +1,42 @@
 import { uid } from "./storage.js";
+import {
+  putBlob,
+  deleteBlob,
+  revokeBlobUrl,
+  resolveSrc,
+  isIdbRef,
+  idbKeyFromRef
+} from "./idb.js";
 
 /**
- * The library holds .glb sources that the user can place as items.
- * Each entry: { id, name, src, isBlob }
+ * Library holds .glb sources the user can place as items.
+ * Each entry: { id, name, src, _url, isUploaded }
  *
- * - "src" can be a path under /assets/items/foo.glb (persistent)
- *   OR a blob:... URL (only valid for current page session).
- * - When the user uploads at runtime we use Blob URLs so no server upload is needed.
- *   Those entries are flagged `isBlob: true` and won't survive a page reload.
+ * - `src` is a persistent reference: `/assets/...` or `idb:lib-xxx`
+ * - `_url` is the runtime object URL or path used by A-Frame
+ * - Uploaded files are stored in IndexedDB and survive page reload
  */
-
-const PERSIST_KEY = "vr-gallery-library-v1";
 
 let entries = [];
 const listeners = new Set();
-
-function persist() {
-  const persistable = entries
-    .filter((e) => !e.isBlob)
-    .map((e) => ({ id: e.id, name: e.name, src: e.src }));
-  localStorage.setItem(PERSIST_KEY, JSON.stringify(persistable));
-}
 
 function emit() {
   listeners.forEach((fn) => fn(entries));
 }
 
-export function initLibrary(builtins = []) {
+export async function initLibrary(builtins = []) {
   entries = [];
 
   for (const b of builtins) {
+    const src = b.src;
+    const resolved = await resolveSrc(src);
     entries.push({
       id: b.id || uid("lib"),
       name: b.name,
-      src: b.src,
-      isBlob: false
+      src,
+      _url: resolved || src,
+      isUploaded: isIdbRef(src)
     });
-  }
-
-  try {
-    const raw = localStorage.getItem(PERSIST_KEY);
-    if (raw) {
-      const stored = JSON.parse(raw);
-      for (const s of stored) {
-        if (entries.some((e) => e.src === s.src)) continue;
-        entries.push({ ...s, isBlob: false });
-      }
-    }
-  } catch (e) {
-    console.warn("Library load failed", e);
   }
 
   emit();
@@ -62,13 +50,21 @@ export function findLibrary(id) {
   return entries.find((e) => e.id === id);
 }
 
-export function addLibraryFile(file) {
-  const blobUrl = URL.createObjectURL(file);
+export function getEntryUrl(entry) {
+  return entry._url || entry.src;
+}
+
+export async function addLibraryFile(file) {
+  const id = uid("lib");
+  const key = `lib-${id}`;
+  await putBlob(key, file);
+  const url = await resolveSrc(`idb:${key}`);
   const entry = {
-    id: uid("lib"),
+    id,
     name: file.name.replace(/\.glb$/i, ""),
-    src: blobUrl,
-    isBlob: true
+    src: `idb:${key}`,
+    _url: url,
+    isUploaded: true
   };
   entries.push(entry);
   emit();
@@ -76,23 +72,24 @@ export function addLibraryFile(file) {
 }
 
 export function addLibraryUrl(name, src) {
-  const entry = { id: uid("lib"), name, src, isBlob: false };
+  const entry = { id: uid("lib"), name, src, _url: src, isUploaded: false };
   entries.push(entry);
-  persist();
   emit();
   return entry;
 }
 
-export function removeLibrary(id) {
+export async function removeLibrary(id) {
   const idx = entries.findIndex((e) => e.id === id);
   if (idx === -1) return;
   const [removed] = entries.splice(idx, 1);
-  if (removed.isBlob) {
+  if (isIdbRef(removed.src)) {
+    const key = idbKeyFromRef(removed.src);
+    revokeBlobUrl(key);
     try {
-      URL.revokeObjectURL(removed.src);
-    } catch (_) {}
-  } else {
-    persist();
+      await deleteBlob(key);
+    } catch (e) {
+      console.warn("[gallery] Gagal hapus blob library", e);
+    }
   }
   emit();
 }
